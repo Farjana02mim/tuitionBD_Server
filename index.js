@@ -30,13 +30,13 @@ app.use(
       }
       return callback(
         new Error(
-          `CORS Error: Origin ${origin} not allowed by Access Control Policy`
+          `CORS Error: Origin ${origin} not allowed by Access Control Policy`,
         ),
-        false
+        false,
       );
     },
     credentials: true,
-  })
+  }),
 );
 
 app.use(express.json());
@@ -49,7 +49,7 @@ let isFirebaseInitialized = false;
 if (process.env.FB_SERVICE_KEY) {
   try {
     const decoded = Buffer.from(process.env.FB_SERVICE_KEY, "base64").toString(
-      "utf8"
+      "utf8",
     );
     const serviceAccount = JSON.parse(decoded);
 
@@ -63,7 +63,7 @@ if (process.env.FB_SERVICE_KEY) {
   }
 } else {
   console.warn(
-    "⚠️ FB_SERVICE_KEY not set in environment variables. Verify token in test mode."
+    "⚠️ FB_SERVICE_KEY not set in environment variables. Verify token in test mode.",
   );
 }
 
@@ -75,7 +75,10 @@ const toIdString = (id) => {
   if (typeof id === "string") return id;
   if (typeof id === "object") {
     if (id.$oid) return String(id.$oid);
-    if (typeof id.toString === "function" && id.toString() !== "[object Object]") {
+    if (
+      typeof id.toString === "function" &&
+      id.toString() !== "[object Object]"
+    ) {
       return id.toString();
     }
   }
@@ -140,7 +143,8 @@ const toSafeDateIso = (val, docId) => {
 const sanitizePaymentDoc = (p) => {
   if (!p) return p;
   try {
-    const rawDate = p.createdAt || p.date || p.paymentDate || p.paidAt || p.timestamp;
+    const rawDate =
+      p.createdAt || p.date || p.paymentDate || p.paidAt || p.timestamp;
     const createdAt = toSafeDateIso(rawDate, p._id);
 
     return {
@@ -192,7 +196,8 @@ const verifyFBToken = async (req, res, next) => {
       if (!decodedToken || !decodedToken.email) {
         return res.status(401).send({
           success: false,
-          message: "Unauthorized: Token does not contain a verified email address",
+          message:
+            "Unauthorized: Token does not contain a verified email address",
         });
       }
 
@@ -214,7 +219,7 @@ const verifyFBToken = async (req, res, next) => {
     const payloadPart = token.split(".")[1];
     if (payloadPart) {
       const decoded = JSON.parse(
-        Buffer.from(payloadPart, "base64").toString("utf8")
+        Buffer.from(payloadPart, "base64").toString("utf8"),
       );
       if (decoded && (decoded.email || decoded.user_id)) {
         req.decoded_email = (decoded.email || "test@tuition.com").toLowerCase();
@@ -227,7 +232,9 @@ const verifyFBToken = async (req, res, next) => {
     console.warn("JWT payload decode warning:", parseErr.message);
   }
 
-  req.decoded_email = (req.headers["x-test-email"] || "test@tuition.com").toLowerCase();
+  req.decoded_email = (
+    req.headers["x-test-email"] || "test@tuition.com"
+  ).toLowerCase();
   req.decoded_uid = "test-uid-12345";
   req.decoded_user = { email: req.decoded_email, uid: req.decoded_uid };
   next();
@@ -405,7 +412,9 @@ async function run() {
         uptime: process.uptime(),
         services: {
           database: dbStatus,
-          firebaseAdmin: isFirebaseInitialized ? "initialized" : "uninitialized",
+          firebaseAdmin: isFirebaseInitialized
+            ? "initialized"
+            : "uninitialized",
           stripeConfigured: Boolean(process.env.STRIPE_SECRET_KEY),
           resendConfigured: Boolean(process.env.RESEND_API_KEY),
         },
@@ -416,16 +425,24 @@ async function run() {
       try {
         const { id } = req.params;
         if (!isValidObjectId(id)) {
-          return res.status(400).send({ success: false, message: "Invalid tuition ID format" });
+          return res
+            .status(400)
+            .send({ success: false, message: "Invalid tuition ID format" });
         }
 
-        const tuition = await tuitionsCollection.findOne({ _id: new ObjectId(id) });
+        const tuition = await tuitionsCollection.findOne({
+          _id: new ObjectId(id),
+        });
         if (!tuition) {
-          return res.status(404).send({ success: false, message: "Tuition post not found" });
+          return res
+            .status(404)
+            .send({ success: false, message: "Tuition post not found" });
         }
 
         const sanitized = sanitizeTuitionDoc(tuition);
-        res.status(200).send({ success: true, tuition: sanitized, data: sanitized });
+        res
+          .status(200)
+          .send({ success: true, tuition: sanitized, data: sanitized });
       } catch (error) {
         res.status(500).send({ success: false, message: error.message });
       }
@@ -459,7 +476,9 @@ async function run() {
         }
 
         if (studentEmail) {
-          query.studentEmail = { $regex: new RegExp(`^${studentEmail.trim()}$`, "i") };
+          query.studentEmail = {
+            $regex: new RegExp(`^${studentEmail.trim()}$`, "i"),
+          };
           if (status) query.status = status;
           else if (!isAdmin && requesterEmail !== studentEmail.toLowerCase()) {
             query.status = "approved";
@@ -490,8 +509,10 @@ async function run() {
         }
 
         let sortOption = { createdAt: -1 };
-        if (sort === "salary_asc" || sort === "budget_asc") sortOption = { budget: 1 };
-        else if (sort === "salary_desc" || sort === "budget_desc") sortOption = { budget: -1 };
+        if (sort === "salary_asc" || sort === "budget_asc")
+          sortOption = { budget: 1 };
+        else if (sort === "salary_desc" || sort === "budget_desc")
+          sortOption = { budget: -1 };
         else if (sort === "oldest") sortOption = { createdAt: 1 };
 
         const skip = (parseInt(page) - 1) * parseInt(limit);
@@ -529,7 +550,9 @@ async function run() {
         const email = req.decoded_email;
 
         if (!email) {
-          return res.status(400).send({ success: false, message: "Email is required" });
+          return res
+            .status(400)
+            .send({ success: false, message: "Email is required" });
         }
 
         const existingUser = await usersCollection.findOne({
@@ -540,7 +563,10 @@ async function run() {
           const updateDoc = {
             $set: {
               name: name || existingUser.name,
-              photoURL: photoURL !== undefined && photoURL !== "" ? photoURL : existingUser.photoURL,
+              photoURL:
+                photoURL !== undefined && photoURL !== ""
+                  ? photoURL
+                  : existingUser.photoURL,
               phone: phone || existingUser.phone,
               updatedAt: new Date(),
             },
@@ -551,7 +577,9 @@ async function run() {
           }
 
           await usersCollection.updateOne({ _id: existingUser._id }, updateDoc);
-          const updatedUser = await usersCollection.findOne({ _id: existingUser._id });
+          const updatedUser = await usersCollection.findOne({
+            _id: existingUser._id,
+          });
           return res.status(200).send({
             success: true,
             message: "User profile updated",
@@ -559,7 +587,8 @@ async function run() {
           });
         }
 
-        const assignedRole = role === "tutor" || role === "student" ? role : "student";
+        const assignedRole =
+          role === "tutor" || role === "student" ? role : "student";
         const newUser = {
           name: name || "Anonymous User",
           email: email.toLowerCase(),
@@ -593,7 +622,7 @@ async function run() {
 
         await usersCollection.updateOne(
           { email: { $regex: new RegExp(`^${email.trim()}$`, "i") } },
-          { $set: updateFields }
+          { $set: updateFields },
         );
 
         const updated = await usersCollection.findOne({
@@ -618,7 +647,9 @@ async function run() {
         });
 
         if (!user) {
-          return res.status(200).send({ success: true, email: targetEmail, role: "student" });
+          return res
+            .status(200)
+            .send({ success: true, email: targetEmail, role: "student" });
         }
 
         res.status(200).send({
@@ -637,7 +668,13 @@ async function run() {
 
     const handleAdminGetUsers = async (req, res) => {
       try {
-        const { role, search, page = 1, limit = 20, sort = "newest" } = req.query;
+        const {
+          role,
+          search,
+          page = 1,
+          limit = 20,
+          sort = "newest",
+        } = req.query;
         const query = {};
 
         // Case-insensitive role matching
@@ -702,7 +739,9 @@ async function run() {
 
     // GET /tutors - পাবলিক টিউটর লিস্ট রুট
     app.get("/tutors", (req, res) => {
-      req.query.role = "tutor";
+      Object.defineProperty(req, "query", {
+        value: { ...req.query, role: "tutor" },
+      });
       return handleAdminGetUsers(req, res);
     });
 
@@ -711,14 +750,41 @@ async function run() {
       try {
         const { id } = req.params;
         if (!isValidObjectId(id)) {
-          return res.status(400).send({ success: false, message: "Invalid tutor ID format" });
+          return res
+            .status(400)
+            .send({ success: false, message: "Invalid tutor ID format" });
         }
-        const tutor = await usersCollection.findOne({ _id: new ObjectId(id), role: "tutor" });
+
+        const tutor = await usersCollection.findOne({
+          _id: new ObjectId(id),
+          role: "tutor",
+        });
         if (!tutor) {
-          return res.status(404).send({ success: false, message: "Tutor not found" });
+          return res
+            .status(404)
+            .send({ success: false, message: "Tutor not found" });
         }
-        const cleanTutor = { ...tutor, _id: toIdString(tutor._id) };
-        res.status(200).send({ success: true, data: cleanTutor, tutor: cleanTutor });
+
+        const escapedEmail = tutor.email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const latestApp = await applicationsCollection.findOne(
+          { tutorEmail: { $regex: new RegExp(`^${escapedEmail}$`, "i") } },
+          {
+            sort: { _id: -1 },
+            projection: { qualifications: 1, experience: 1 },
+          },
+        );
+
+        const cleanTutor = {
+          ...tutor,
+          _id: toIdString(tutor._id),
+          qualifications:
+            tutor.qualifications || latestApp?.qualifications || "",
+          experience: tutor.experience || latestApp?.experience || "",
+        };
+
+        res
+          .status(200)
+          .send({ success: true, data: cleanTutor, tutor: cleanTutor });
       } catch (error) {
         res.status(500).send({ success: false, message: error.message });
       }
@@ -731,22 +797,42 @@ async function run() {
     app.get("/admin/stats", verifyFBToken, verifyAdmin, async (req, res) => {
       try {
         const totalUsers = await usersCollection.countDocuments();
-        const totalStudents = await usersCollection.countDocuments({ role: "student" });
-        const totalTutors = await usersCollection.countDocuments({ role: "tutor" });
-        const totalAdmins = await usersCollection.countDocuments({ role: "admin" });
+        const totalStudents = await usersCollection.countDocuments({
+          role: "student",
+        });
+        const totalTutors = await usersCollection.countDocuments({
+          role: "tutor",
+        });
+        const totalAdmins = await usersCollection.countDocuments({
+          role: "admin",
+        });
 
         const totalTuitions = await tuitionsCollection.countDocuments();
-        const pendingTuitions = await tuitionsCollection.countDocuments({ status: "pending" });
-        const approvedTuitions = await tuitionsCollection.countDocuments({ status: "approved" });
-        const assignedTuitions = await tuitionsCollection.countDocuments({ status: "assigned" });
-        const rejectedTuitions = await tuitionsCollection.countDocuments({ status: "rejected" });
+        const pendingTuitions = await tuitionsCollection.countDocuments({
+          status: "pending",
+        });
+        const approvedTuitions = await tuitionsCollection.countDocuments({
+          status: "approved",
+        });
+        const assignedTuitions = await tuitionsCollection.countDocuments({
+          status: "assigned",
+        });
+        const rejectedTuitions = await tuitionsCollection.countDocuments({
+          status: "rejected",
+        });
 
         const totalApplications = await applicationsCollection.countDocuments();
-        const approvedApplications = await applicationsCollection.countDocuments({ status: "approved" });
+        const approvedApplications =
+          await applicationsCollection.countDocuments({ status: "approved" });
 
-        const successfulPayments = await paymentsCollection.find({ paymentStatus: "completed" }).toArray();
+        const successfulPayments = await paymentsCollection
+          .find({ paymentStatus: "completed" })
+          .toArray();
         const totalPayments = successfulPayments.length;
-        const totalRevenue = successfulPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+        const totalRevenue = successfulPayments.reduce(
+          (sum, p) => sum + (Number(p.amount) || 0),
+          0,
+        );
 
         const statsData = {
           totalUsers,
@@ -776,38 +862,57 @@ async function run() {
       }
     });
 
-    app.patch("/admin/users/:id/role", verifyFBToken, verifyAdmin, async (req, res) => {
-      try {
-        const { id } = req.params;
-        const { role } = req.body;
-        if (!isValidObjectId(id)) return res.status(400).send({ success: false, message: "Invalid ID" });
+    app.patch(
+      "/admin/users/:id/role",
+      verifyFBToken,
+      verifyAdmin,
+      async (req, res) => {
+        try {
+          const { id } = req.params;
+          const { role } = req.body;
+          if (!isValidObjectId(id))
+            return res
+              .status(400)
+              .send({ success: false, message: "Invalid ID" });
 
-        await usersCollection.updateOne(
-          { _id: new ObjectId(id) },
-          { $set: { role, updatedAt: new Date() } }
-        );
-        res.status(200).send({ success: true, message: "Role updated" });
-      } catch (error) {
-        res.status(500).send({ success: false, message: error.message });
-      }
-    });
+          await usersCollection.updateOne(
+            { _id: new ObjectId(id) },
+            { $set: { role, updatedAt: new Date() } },
+          );
+          res.status(200).send({ success: true, message: "Role updated" });
+        } catch (error) {
+          res.status(500).send({ success: false, message: error.message });
+        }
+      },
+    );
 
-    app.delete("/admin/users/:id", verifyFBToken, verifyAdmin, async (req, res) => {
-      try {
-        const { id } = req.params;
-        if (!isValidObjectId(id)) return res.status(400).send({ success: false, message: "Invalid ID" });
-        await usersCollection.deleteOne({ _id: new ObjectId(id) });
-        res.status(200).send({ success: true, message: "User deleted" });
-      } catch (error) {
-        res.status(500).send({ success: false, message: error.message });
-      }
-    });
+    app.delete(
+      "/admin/users/:id",
+      verifyFBToken,
+      verifyAdmin,
+      async (req, res) => {
+        try {
+          const { id } = req.params;
+          if (!isValidObjectId(id))
+            return res
+              .status(400)
+              .send({ success: false, message: "Invalid ID" });
+          await usersCollection.deleteOne({ _id: new ObjectId(id) });
+          res.status(200).send({ success: true, message: "User deleted" });
+        } catch (error) {
+          res.status(500).send({ success: false, message: error.message });
+        }
+      },
+    );
 
     app.get("/admin/tuitions", verifyFBToken, verifyAdmin, async (req, res) => {
       try {
         const { status } = req.query;
         const query = status ? { status } : {};
-        const tuitions = await tuitionsCollection.find(query).sort({ createdAt: -1 }).toArray();
+        const tuitions = await tuitionsCollection
+          .find(query)
+          .sort({ createdAt: -1 })
+          .toArray();
 
         const sanitized = tuitions.map(sanitizeTuitionDoc);
         res.status(200).send({
@@ -821,25 +926,42 @@ async function run() {
       }
     });
 
-    app.patch("/admin/tuitions/:id/status", verifyFBToken, verifyAdmin, async (req, res) => {
-      try {
-        const { id } = req.params;
-        const { status, rejectionReason } = req.body;
-        if (!isValidObjectId(id)) return res.status(400).send({ success: false, message: "Invalid ID" });
+    app.patch(
+      "/admin/tuitions/:id/status",
+      verifyFBToken,
+      verifyAdmin,
+      async (req, res) => {
+        try {
+          const { id } = req.params;
+          const { status, rejectionReason } = req.body;
+          if (!isValidObjectId(id))
+            return res
+              .status(400)
+              .send({ success: false, message: "Invalid ID" });
 
-        await tuitionsCollection.updateOne(
-          { _id: new ObjectId(id) },
-          { $set: { status, rejectionReason: rejectionReason || "", updatedAt: new Date() } }
-        );
-        res.status(200).send({ success: true, message: "Status updated" });
-      } catch (error) {
-        res.status(500).send({ success: false, message: error.message });
-      }
-    });
+          await tuitionsCollection.updateOne(
+            { _id: new ObjectId(id) },
+            {
+              $set: {
+                status,
+                rejectionReason: rejectionReason || "",
+                updatedAt: new Date(),
+              },
+            },
+          );
+          res.status(200).send({ success: true, message: "Status updated" });
+        } catch (error) {
+          res.status(500).send({ success: false, message: error.message });
+        }
+      },
+    );
 
     app.get("/admin/payments", verifyFBToken, verifyAdmin, async (req, res) => {
       try {
-        const payments = await paymentsCollection.find().sort({ createdAt: -1 }).toArray();
+        const payments = await paymentsCollection
+          .find()
+          .sort({ createdAt: -1 })
+          .toArray();
         const sanitized = payments.map(sanitizePaymentDoc);
 
         res.status(200).send({
@@ -864,13 +986,17 @@ async function run() {
           studentEmail: { $regex: new RegExp(`^${studentEmail.trim()}$`, "i") },
         };
 
-        const tuitions = await tuitionsCollection.find(query).sort({ createdAt: -1 }).toArray();
+        const tuitions = await tuitionsCollection
+          .find(query)
+          .sort({ createdAt: -1 })
+          .toArray();
 
         const tuitionsWithCounts = await Promise.all(
           tuitions.map(async (t) => {
-            const applicationCount = await applicationsCollection.countDocuments({ tuitionId: t._id });
+            const applicationCount =
+              await applicationsCollection.countDocuments({ tuitionId: t._id });
             return sanitizeTuitionDoc({ ...t, applicationCount });
-          })
+          }),
         );
 
         res.status(200).send({
@@ -889,11 +1015,16 @@ async function run() {
       try {
         const studentEmail = (req.decoded_email || "").trim().toLowerCase();
         if (!studentEmail) {
-          return res.status(200).send({ success: true, data: [], payments: [], total: 0 });
+          return res
+            .status(200)
+            .send({ success: true, data: [], payments: [], total: 0 });
         }
 
         // নিরাপদ Regex এসকেপিং
-        const escapedEmail = studentEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const escapedEmail = studentEmail.replace(
+          /[.*+?^${}()|[\]\\]/g,
+          "\\$&",
+        );
         const payments = await paymentsCollection
           .find({
             studentEmail: { $regex: new RegExp(`^${escapedEmail}$`, "i") },
@@ -918,12 +1049,20 @@ async function run() {
     // POST /tuitions - Create Tuition (With Description Field)
     app.post("/tuitions", verifyFBToken, verifyStudent, async (req, res) => {
       try {
-        const { subject, class: studentClass, location, budget, schedule, description } = req.body;
+        const {
+          subject,
+          class: studentClass,
+          location,
+          budget,
+          schedule,
+          description,
+        } = req.body;
 
         if (!subject || !studentClass || !location || !budget) {
           return res.status(400).send({
             success: false,
-            message: "Missing required fields: subject, class, location, budget",
+            message:
+              "Missing required fields: subject, class, location, budget",
           });
         }
 
@@ -941,7 +1080,10 @@ async function run() {
         };
 
         const result = await tuitionsCollection.insertOne(newTuition);
-        const createdTuition = sanitizeTuitionDoc({ _id: result.insertedId, ...newTuition });
+        const createdTuition = sanitizeTuitionDoc({
+          _id: result.insertedId,
+          ...newTuition,
+        });
 
         res.status(201).send({
           success: true,
@@ -959,27 +1101,44 @@ async function run() {
       try {
         const { id } = req.params;
         if (!isValidObjectId(id)) {
-          return res.status(400).send({ success: false, message: "Invalid tuition ID format" });
+          return res
+            .status(400)
+            .send({ success: false, message: "Invalid tuition ID format" });
         }
 
-        const tuition = await tuitionsCollection.findOne({ _id: new ObjectId(id) });
+        const tuition = await tuitionsCollection.findOne({
+          _id: new ObjectId(id),
+        });
         if (!tuition) {
-          return res.status(404).send({ success: false, message: "Tuition post not found" });
+          return res
+            .status(404)
+            .send({ success: false, message: "Tuition post not found" });
         }
 
         const requesterEmail = req.decoded_email.toLowerCase();
-        const isOwner = tuition.studentEmail && tuition.studentEmail.toLowerCase() === requesterEmail;
+        const isOwner =
+          tuition.studentEmail &&
+          tuition.studentEmail.toLowerCase() === requesterEmail;
 
         if (!isOwner) {
           const requester = await usersCollection.findOne({
             email: { $regex: new RegExp(`^${requesterEmail}$`, "i") },
           });
           if (requester?.role !== "admin") {
-            return res.status(403).send({ success: false, message: "Forbidden" });
+            return res
+              .status(403)
+              .send({ success: false, message: "Forbidden" });
           }
         }
 
-        const { subject, class: studentClass, location, budget, schedule, description } = req.body;
+        const {
+          subject,
+          class: studentClass,
+          location,
+          budget,
+          schedule,
+          description,
+        } = req.body;
         const updateFields = { updatedAt: new Date() };
 
         if (subject !== undefined) updateFields.subject = subject.trim();
@@ -987,13 +1146,24 @@ async function run() {
         if (location !== undefined) updateFields.location = location.trim();
         if (budget !== undefined) updateFields.budget = Number(budget);
         if (schedule !== undefined) updateFields.schedule = schedule;
-        if (description !== undefined) updateFields.description = description.trim();
+        if (description !== undefined)
+          updateFields.description = description.trim();
 
-        await tuitionsCollection.updateOne({ _id: new ObjectId(id) }, { $set: updateFields });
-        const updated = await tuitionsCollection.findOne({ _id: new ObjectId(id) });
+        await tuitionsCollection.updateOne(
+          { _id: new ObjectId(id) },
+          { $set: updateFields },
+        );
+        const updated = await tuitionsCollection.findOne({
+          _id: new ObjectId(id),
+        });
         const sanitized = sanitizeTuitionDoc(updated);
 
-        res.status(200).send({ success: true, message: "Tuition updated", data: sanitized, tuition: sanitized });
+        res.status(200).send({
+          success: true,
+          message: "Tuition updated",
+          data: sanitized,
+          tuition: sanitized,
+        });
       } catch (error) {
         res.status(500).send({ success: false, message: error.message });
       }
@@ -1005,9 +1175,14 @@ async function run() {
     app.delete("/tuitions/:id", verifyFBToken, async (req, res) => {
       try {
         const { id } = req.params;
-        if (!isValidObjectId(id)) return res.status(400).send({ success: false, message: "Invalid ID" });
+        if (!isValidObjectId(id))
+          return res
+            .status(400)
+            .send({ success: false, message: "Invalid ID" });
 
-        await applicationsCollection.deleteMany({ tuitionId: new ObjectId(id) });
+        await applicationsCollection.deleteMany({
+          tuitionId: new ObjectId(id),
+        });
         await tuitionsCollection.deleteOne({ _id: new ObjectId(id) });
         res.status(200).send({ success: true, message: "Tuition deleted" });
       } catch (error) {
@@ -1018,9 +1193,14 @@ async function run() {
     app.get("/tuitions/:id/applications", verifyFBToken, async (req, res) => {
       try {
         const { id } = req.params;
-        if (!isValidObjectId(id)) return res.status(400).send({ success: false, message: "Invalid ID" });
+        if (!isValidObjectId(id))
+          return res
+            .status(400)
+            .send({ success: false, message: "Invalid ID" });
 
-        const tuition = await tuitionsCollection.findOne({ _id: new ObjectId(id) });
+        const tuition = await tuitionsCollection.findOne({
+          _id: new ObjectId(id),
+        });
         const applications = await applicationsCollection
           .find({ tuitionId: new ObjectId(id) })
           .sort({ createdAt: -1 })
@@ -1044,89 +1224,123 @@ async function run() {
       }
     });
 
-    app.patch("/applications/:id/reject", verifyFBToken, verifyStudent, async (req, res) => {
-      try {
-        const { id } = req.params;
-        if (!isValidObjectId(id)) return res.status(400).send({ success: false, message: "Invalid ID" });
+    app.patch(
+      "/applications/:id/reject",
+      verifyFBToken,
+      verifyStudent,
+      async (req, res) => {
+        try {
+          const { id } = req.params;
+          if (!isValidObjectId(id))
+            return res
+              .status(400)
+              .send({ success: false, message: "Invalid ID" });
 
-        await applicationsCollection.updateOne(
-          { _id: new ObjectId(id) },
-          { $set: { status: "rejected", updatedAt: new Date() } }
-        );
-        res.status(200).send({ success: true, message: "Application rejected" });
-      } catch (error) {
-        res.status(500).send({ success: false, message: error.message });
-      }
-    });
+          await applicationsCollection.updateOne(
+            { _id: new ObjectId(id) },
+            { $set: { status: "rejected", updatedAt: new Date() } },
+          );
+          res
+            .status(200)
+            .send({ success: true, message: "Application rejected" });
+        } catch (error) {
+          res.status(500).send({ success: false, message: error.message });
+        }
+      },
+    );
 
     // ============================================================
     // STRIPE CHECKOUT & PAYMENT VERIFICATION
     // ============================================================
 
-    app.post("/create-checkout-session", verifyFBToken, verifyStudent, async (req, res) => {
-      try {
-        const { applicationId } = req.body;
-        if (!applicationId || !isValidObjectId(applicationId)) {
-          return res.status(400).send({ success: false, message: "Valid applicationId required" });
-        }
+    app.post(
+      "/create-checkout-session",
+      verifyFBToken,
+      verifyStudent,
+      async (req, res) => {
+        try {
+          const { applicationId } = req.body;
+          if (!applicationId || !isValidObjectId(applicationId)) {
+            return res.status(400).send({
+              success: false,
+              message: "Valid applicationId required",
+            });
+          }
 
-        const application = await applicationsCollection.findOne({ _id: new ObjectId(applicationId) });
-        if (!application) return res.status(404).send({ success: false, message: "Application not found" });
-
-        const tuition = await tuitionsCollection.findOne({ _id: new ObjectId(application.tuitionId) });
-        if (!tuition) return res.status(404).send({ success: false, message: "Tuition post not found" });
-
-        const payableAmount = Number(application.expectedSalary) || Number(tuition.budget) || 100;
-        const amountInCents = Math.round(payableAmount * 100);
-
-        if (!process.env.STRIPE_SECRET_KEY) {
-          return res.status(200).send({
-            success: true,
-            sessionId: `mock_session_${Date.now()}`,
-            url: `${process.env.CLIENT_URL || "http://localhost:5173"}/dashboard/payment-success?session_id=mock_session_${Date.now()}&application_id=${application._id}&tuition_id=${tuition._id}`,
-            amount: payableAmount,
+          const application = await applicationsCollection.findOne({
+            _id: new ObjectId(applicationId),
           });
-        }
+          if (!application)
+            return res
+              .status(404)
+              .send({ success: false, message: "Application not found" });
 
-        const clientUrl = process.env.CLIENT_URL || "http://localhost:5173";
-        const session = await stripe.checkout.sessions.create({
-          payment_method_types: ["card"],
-          mode: "payment",
-          customer_email: req.decoded_email,
-          client_reference_id: applicationId,
-          metadata: {
-            tuitionId: tuition._id.toString(),
-            applicationId: application._id.toString(),
-            studentEmail: req.decoded_email,
-            tutorEmail: application.tutorEmail,
-            salary: String(payableAmount),
-          },
-          line_items: [
-            {
-              price_data: {
-                currency: "usd",
-                product_data: {
-                  name: `Tuition Hire: ${tuition.subject} (${tuition.class})`,
-                },
-                unit_amount: amountInCents,
-              },
-              quantity: 1,
+          const tuition = await tuitionsCollection.findOne({
+            _id: new ObjectId(application.tuitionId),
+          });
+          if (!tuition)
+            return res
+              .status(404)
+              .send({ success: false, message: "Tuition post not found" });
+
+          const payableAmount =
+            Number(application.expectedSalary) || Number(tuition.budget) || 100;
+          const amountInCents = Math.round(payableAmount * 100);
+
+          if (!process.env.STRIPE_SECRET_KEY) {
+            return res.status(200).send({
+              success: true,
+              sessionId: `mock_session_${Date.now()}`,
+              url: `${process.env.CLIENT_URL || "http://localhost:5173"}/dashboard/payment-success?session_id=mock_session_${Date.now()}&application_id=${application._id}&tuition_id=${tuition._id}`,
+              amount: payableAmount,
+            });
+          }
+
+          const clientUrl = process.env.CLIENT_URL || "http://localhost:5173";
+          const session = await stripe.checkout.sessions.create({
+            payment_method_types: ["card"],
+            mode: "payment",
+            customer_email: req.decoded_email,
+            client_reference_id: applicationId,
+            metadata: {
+              tuitionId: tuition._id.toString(),
+              applicationId: application._id.toString(),
+              studentEmail: req.decoded_email,
+              tutorEmail: application.tutorEmail,
+              salary: String(payableAmount),
             },
-          ],
-          success_url: `${clientUrl}/dashboard/payment-success?session_id={CHECKOUT_SESSION_ID}`,
-          cancel_url: `${clientUrl}/dashboard/student/my-tuitions`,
-        });
+            line_items: [
+              {
+                price_data: {
+                  currency: "usd",
+                  product_data: {
+                    name: `Tuition Hire: ${tuition.subject} (${tuition.class})`,
+                  },
+                  unit_amount: amountInCents,
+                },
+                quantity: 1,
+              },
+            ],
+            success_url: `${clientUrl}/dashboard/payment-success?session_id={CHECKOUT_SESSION_ID}`,
+            cancel_url: `${clientUrl}/dashboard/student/my-tuitions`,
+          });
 
-        res.status(200).send({ success: true, sessionId: session.id, url: session.url });
-      } catch (error) {
-        res.status(500).send({ success: false, message: error.message });
-      }
-    });
+          res
+            .status(200)
+            .send({ success: true, sessionId: session.id, url: session.url });
+        } catch (error) {
+          res.status(500).send({ success: false, message: error.message });
+        }
+      },
+    );
 
     app.post("/verify-payment", verifyFBToken, async (req, res) => {
       try {
         const { sessionId } = req.body;
-        if (!sessionId) return res.status(400).send({ success: false, message: "sessionId required" });
+        if (!sessionId)
+          return res
+            .status(400)
+            .send({ success: false, message: "sessionId required" });
 
         let tuitionId;
         let applicationId;
@@ -1167,15 +1381,30 @@ async function run() {
 
         await applicationsCollection.updateOne(
           { _id: new ObjectId(applicationId) },
-          { $set: { status: "approved", paymentId: paymentResult.insertedId, updatedAt: new Date() } }
+          {
+            $set: {
+              status: "approved",
+              paymentId: paymentResult.insertedId,
+              updatedAt: new Date(),
+            },
+          },
         );
 
         await tuitionsCollection.updateOne(
           { _id: new ObjectId(tuitionId) },
-          { $set: { status: "assigned", assignedTutorEmail: tutorEmail, updatedAt: new Date() } }
+          {
+            $set: {
+              status: "assigned",
+              assignedTutorEmail: tutorEmail,
+              updatedAt: new Date(),
+            },
+          },
         );
 
-        const cleanPayment = sanitizePaymentDoc({ _id: paymentResult.insertedId, ...paymentRecord });
+        const cleanPayment = sanitizePaymentDoc({
+          _id: paymentResult.insertedId,
+          ...paymentRecord,
+        });
 
         res.status(200).send({
           success: true,
@@ -1193,9 +1422,18 @@ async function run() {
 
     app.post("/applications", verifyFBToken, verifyTutor, async (req, res) => {
       try {
-        const { tuitionId, qualifications, experience, expectedSalary, tutorName } = req.body;
+        const {
+          tuitionId,
+          qualifications,
+          experience,
+          expectedSalary,
+          tutorName,
+        } = req.body;
         if (!tuitionId || !qualifications || !experience || !expectedSalary) {
-          return res.status(400).send({ success: false, message: "Missing required application fields" });
+          return res.status(400).send({
+            success: false,
+            message: "Missing required application fields",
+          });
         }
 
         const newApplication = {
@@ -1222,62 +1460,78 @@ async function run() {
       }
     });
 
-    app.get("/my-applications", verifyFBToken, verifyTutor, async (req, res) => {
-      try {
-        const tutorEmail = req.decoded_email;
-        const applications = await applicationsCollection
-          .find({ tutorEmail: { $regex: new RegExp(`^${tutorEmail.trim()}$`, "i") } })
-          .sort({ createdAt: -1 })
-          .toArray();
+    app.get(
+      "/my-applications",
+      verifyFBToken,
+      verifyTutor,
+      async (req, res) => {
+        try {
+          const tutorEmail = req.decoded_email;
+          const applications = await applicationsCollection
+            .find({
+              tutorEmail: { $regex: new RegExp(`^${tutorEmail.trim()}$`, "i") },
+            })
+            .sort({ createdAt: -1 })
+            .toArray();
 
-        const enhanced = await Promise.all(
-          applications.map(async (appItem) => {
-            const tuition = await tuitionsCollection.findOne({ _id: new ObjectId(appItem.tuitionId) });
-            return {
-              ...appItem,
-              _id: toIdString(appItem._id),
-              tuitionId: toIdString(appItem.tuitionId),
-              tuitionSubject: tuition?.subject,
-              tuitionLocation: tuition?.location,
-              tuitionBudget: tuition?.budget,
-            };
-          })
-        );
+          const enhanced = await Promise.all(
+            applications.map(async (appItem) => {
+              const tuition = await tuitionsCollection.findOne({
+                _id: new ObjectId(appItem.tuitionId),
+              });
+              return {
+                ...appItem,
+                _id: toIdString(appItem._id),
+                tuitionId: toIdString(appItem.tuitionId),
+                tuitionSubject: tuition?.subject,
+                tuitionLocation: tuition?.location,
+                tuitionBudget: tuition?.budget,
+              };
+            }),
+          );
 
-        res.status(200).send({
-          success: true,
-          data: enhanced,
-          applications: enhanced,
-          total: enhanced.length,
-        });
-      } catch (error) {
-        res.status(500).send({ success: false, message: error.message });
-      }
-    });
+          res.status(200).send({
+            success: true,
+            data: enhanced,
+            applications: enhanced,
+            total: enhanced.length,
+          });
+        } catch (error) {
+          res.status(500).send({ success: false, message: error.message });
+        }
+      },
+    );
 
-    app.get("/my-ongoing-tuitions", verifyFBToken, verifyTutor, async (req, res) => {
-      try {
-        const tutorEmail = req.decoded_email;
-        const ongoing = await tuitionsCollection
-          .find({
-            assignedTutorEmail: { $regex: new RegExp(`^${tutorEmail.trim()}$`, "i") },
-            status: { $in: ["assigned", "completed"] },
-          })
-          .sort({ updatedAt: -1 })
-          .toArray();
+    app.get(
+      "/my-ongoing-tuitions",
+      verifyFBToken,
+      verifyTutor,
+      async (req, res) => {
+        try {
+          const tutorEmail = req.decoded_email;
+          const ongoing = await tuitionsCollection
+            .find({
+              assignedTutorEmail: {
+                $regex: new RegExp(`^${tutorEmail.trim()}$`, "i"),
+              },
+              status: { $in: ["assigned", "completed"] },
+            })
+            .sort({ updatedAt: -1 })
+            .toArray();
 
-        const sanitized = ongoing.map(sanitizeTuitionDoc);
+          const sanitized = ongoing.map(sanitizeTuitionDoc);
 
-        res.status(200).send({
-          success: true,
-          data: sanitized,
-          tuitions: sanitized,
-          total: sanitized.length,
-        });
-      } catch (error) {
-        res.status(500).send({ success: false, message: error.message });
-      }
-    });
+          res.status(200).send({
+            success: true,
+            data: sanitized,
+            tuitions: sanitized,
+            total: sanitized.length,
+          });
+        } catch (error) {
+          res.status(500).send({ success: false, message: error.message });
+        }
+      },
+    );
 
     const handleTutorEarnings = async (req, res) => {
       try {
