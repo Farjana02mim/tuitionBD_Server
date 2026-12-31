@@ -91,7 +91,6 @@ const isValidObjectId = (id) => {
   return ObjectId.isValid(str) && String(new ObjectId(str)) === str;
 };
 
-// নিরাপদ তারিখ রূপান্তর (যা কখনোই RangeError ছুড়ে সার্ভার ক্র্যাশ করাবে না)
 const toSafeDateIso = (val, docId) => {
   try {
     if (!val && docId && isValidObjectId(docId)) {
@@ -124,12 +123,10 @@ const toSafeDateIso = (val, docId) => {
       }
     }
 
-    // d ভ্যালিড হলেই কেবল toISOString() হবে
     if (d && !isNaN(d.getTime())) {
       return d.toISOString();
     }
 
-    // তারিখ ইনভ্যালিড হলে _id থেকে আসল তৈরির তারিখ নেওয়া হবে
     if (docId && isValidObjectId(docId)) {
       const oid = new ObjectId(toIdString(docId));
       return oid.getTimestamp().toISOString();
@@ -214,7 +211,6 @@ const verifyFBToken = async (req, res, next) => {
     }
   }
 
-  // ডেভেলপমেন্ট ফলব্যাক (FB_SERVICE_KEY সেট না থাকলেও ক্র্যাশ করবে না)
   try {
     const payloadPart = token.split(".")[1];
     if (payloadPart) {
@@ -279,6 +275,7 @@ async function run() {
     const tuitionsCollection = db.collection("tuitions");
     const applicationsCollection = db.collection("applications");
     const paymentsCollection = db.collection("payments");
+    const messagesCollection = db.collection("messages");
 
     console.log("✅ Connected to MongoDB.");
 
@@ -610,29 +607,61 @@ async function run() {
       }
     });
 
+    const findByEmail = (email) =>
+      usersCollection.findOne({
+        email: {
+          $regex: new RegExp(
+            `^${email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+            "i",
+          ),
+        },
+      });
+
+    app.get("/user/profile", verifyFBToken, async (req, res) => {
+      try {
+        const user = await findByEmail(req.decoded_email);
+        res.status(200).send({ success: true, user });
+      } catch (error) {
+        res.status(500).send({ success: false, message: error.message });
+      }
+    });
+
     app.patch("/user/profile", verifyFBToken, async (req, res) => {
       try {
-        const email = req.decoded_email;
-        const { name, photoURL, phone } = req.body;
+        const user = await findByEmail(req.decoded_email);
+        if (!user) {
+          return res
+            .status(404)
+            .send({ success: false, message: "User not found" });
+        }
 
         const updateFields = { updatedAt: new Date() };
-        if (name !== undefined) updateFields.name = name.trim();
-        if (photoURL !== undefined) updateFields.photoURL = photoURL;
-        if (phone !== undefined) updateFields.phone = phone.trim();
+        const textFields = [
+          "name",
+          "photoURL",
+          "phone",
+          "qualifications",
+          "experience",
+          "about",
+        ];
+        for (const key of textFields) {
+          if (req.body[key] !== undefined)
+            updateFields[key] = String(req.body[key]).trim();
+        }
+        if (Array.isArray(req.body.subjects)) {
+          updateFields.subjects = req.body.subjects
+            .map((s) => String(s).trim())
+            .filter(Boolean);
+        }
 
         await usersCollection.updateOne(
-          { email: { $regex: new RegExp(`^${email.trim()}$`, "i") } },
+          { _id: user._id },
           { $set: updateFields },
         );
-
-        const updated = await usersCollection.findOne({
-          email: { $regex: new RegExp(`^${email.trim()}$`, "i") },
-        });
-
         res.status(200).send({
           success: true,
           message: "Profile updated successfully",
-          user: updated,
+          user: { ...user, ...updateFields },
         });
       } catch (error) {
         res.status(500).send({ success: false, message: error.message });
@@ -722,10 +751,8 @@ async function run() {
       }
     };
 
-    // GET /admin/users - শুধুমাত্র অ্যাডমিনদের জন্য
     app.get("/admin/users", verifyFBToken, verifyAdmin, handleAdminGetUsers);
 
-    // GET /users - role=tutor হলে পাবলিকলি উন্মুক্ত, অন্যথায় Admin Required
     app.get("/users", (req, res, next) => {
       if (req.query.role && req.query.role.toLowerCase() === "tutor") {
         return handleAdminGetUsers(req, res);
@@ -737,7 +764,6 @@ async function run() {
       });
     });
 
-    // GET /tutors - পাবলিক টিউটর লিস্ট রুট
     app.get("/tutors", (req, res) => {
       Object.defineProperty(req, "query", {
         value: { ...req.query, role: "tutor" },
@@ -745,7 +771,6 @@ async function run() {
       return handleAdminGetUsers(req, res);
     });
 
-    // GET /tutors/:id - একক টিউটরের প্রোফাইল রুট
     app.get("/tutors/:id", async (req, res) => {
       try {
         const { id } = req.params;
@@ -1010,7 +1035,6 @@ async function run() {
       }
     });
 
-    // GET /my-payments - স্যানিটাইজড ও ১০০% ক্র্যাশ-প্রুফ রুট
     app.get("/my-payments", verifyFBToken, verifyStudent, async (req, res) => {
       try {
         const studentEmail = (req.decoded_email || "").trim().toLowerCase();
@@ -1020,7 +1044,6 @@ async function run() {
             .send({ success: true, data: [], payments: [], total: 0 });
         }
 
-        // নিরাপদ Regex এসকেপিং
         const escapedEmail = studentEmail.replace(
           /[.*+?^${}()|[\]\\]/g,
           "\\$&",
@@ -1046,7 +1069,6 @@ async function run() {
       }
     });
 
-    // POST /tuitions - Create Tuition (With Description Field)
     app.post("/tuitions", verifyFBToken, verifyStudent, async (req, res) => {
       try {
         const {
@@ -1559,6 +1581,33 @@ async function run() {
 
     app.get("/my-earnings", verifyFBToken, verifyTutor, handleTutorEarnings);
     app.get("/tutor/earnings", verifyFBToken, verifyTutor, handleTutorEarnings);
+
+    app.post("/contact", async (req, res) => {
+      try {
+        const clean = (v, max) =>
+          String(v || "")
+            .trim()
+            .slice(0, max);
+        const doc = {
+          name: clean(req.body.name, 100),
+          email: clean(req.body.email, 150),
+          subject: clean(req.body.subject, 150),
+          message: clean(req.body.message, 2000),
+          createdAt: new Date(),
+        };
+
+        if (!doc.name || !doc.email || !doc.subject || !doc.message) {
+          return res
+            .status(400)
+            .send({ success: false, message: "All fields are required" });
+        }
+
+        await messagesCollection.insertOne(doc);
+        res.status(201).send({ success: true, message: "Message saved" });
+      } catch (error) {
+        res.status(500).send({ success: false, message: error.message });
+      }
+    });
 
     // ============================================================
     // 404 & Global Error Handling
