@@ -279,6 +279,8 @@ async function run() {
     const reviews = db.collection("reviews");
     const bookmarks = db.collection("bookmarks");
     const users = usersCollection;
+    const notifications = db.collection("notifications");
+    const chats = db.collection("chats");
 
     console.log("✅ Connected to MongoDB.");
 
@@ -388,6 +390,118 @@ async function run() {
     const canManage = async (tuition, email) =>
       tuition?.studentEmail?.toLowerCase() === email ||
       (await usersCollection.findOne({ email }))?.role === "admin";
+
+    // ===== NOTIFICATIONS =====
+
+    // key thakar karone eki ghotonar notification duibar hobe na
+    const notify = (email, key, message, link) =>
+      email &&
+      notifications.updateOne(
+        { userEmail: email.toLowerCase(), key },
+        { $setOnInsert: { message, link, read: false, createdAt: new Date() } },
+        { upsert: true },
+      );
+
+    const byId = (col, id) => col.findOne({ _id: new ObjectId(id) });
+
+    const createNotification = async (req) => {
+      const { method, path, body } = req;
+      let match;
+
+      if (
+        method === "POST" &&
+        (match = path.match(/^\/tutors\/(\w+)\/reviews$/))
+      ) {
+        const tutor = await byId(usersCollection, match[1]);
+        await notify(
+          tutor?.email,
+          `review:${req.decoded_email}:${body.rating}`,
+          `${req.currentUser?.name || "A student"} gave you a ${body.rating} star review`,
+          `/tutors/${match[1]}`,
+        );
+      } else if (method === "POST" && path === "/applications") {
+        const tuition = await byId(tuitionsCollection, body.tuitionId);
+        await notify(
+          tuition?.studentEmail,
+          `apply:${body.tuitionId}:${req.decoded_email}`,
+          `${body.tutorName || "A tutor"} applied for your ${tuition?.subject} tuition`,
+          `/dashboard/student/tuitions/${body.tuitionId}/applications`,
+        );
+      } else if (method === "POST" && path === "/verify-payment") {
+        const payment = await paymentsCollection.findOne({
+          stripeSessionId: body.sessionId,
+        });
+        await notify(
+          payment?.tutorEmail,
+          `hire:${body.sessionId}`,
+          "You have been hired for a tuition",
+          "/dashboard/tutor/ongoing",
+        );
+      } else if (
+        method === "PATCH" &&
+        (match = path.match(/^\/applications\/(\w+)\/reject$/))
+      ) {
+        const application = await byId(applicationsCollection, match[1]);
+        await notify(
+          application?.tutorEmail,
+          `reject:${match[1]}`,
+          "Your tuition application was rejected",
+          "/dashboard/tutor/my-applications",
+        );
+      } else if (
+        method === "PATCH" &&
+        (match = path.match(/^\/admin\/tuitions\/(\w+)\/status$/))
+      ) {
+        const tuition = await byId(tuitionsCollection, match[1]);
+        await notify(
+          tuition?.studentEmail,
+          `status:${match[1]}:${tuition?.status}`,
+          `Your ${tuition?.subject} tuition is now ${tuition?.status}`,
+          "/dashboard/student/my-tuitions",
+        );
+      }
+    };
+
+    app.use((req, res, next) => {
+      res.on("finish", () => {
+        if (res.statusCode >= 300) return;
+        createNotification(req).catch((e) =>
+          console.error("Notification error:", e.message),
+        );
+      });
+      next();
+    });
+
+    app.get("/notifications", verifyFBToken, async (req, res) => {
+      try {
+        const userEmail = req.decoded_email;
+        const data = await notifications
+          .find({ userEmail })
+          .sort({ createdAt: -1 })
+          .limit(20)
+          .toArray();
+        const unread = await notifications.countDocuments({
+          userEmail,
+          read: false,
+        });
+        res.send({ success: true, data, unread });
+      } catch (error) {
+        res.status(500).send({ success: false, message: error.message });
+      }
+    });
+
+    app.patch("/notifications/read", verifyFBToken, async (req, res) => {
+      try {
+        await notifications.updateMany(
+          { userEmail: req.decoded_email },
+          { $set: { read: true } },
+        );
+        res.send({ success: true });
+      } catch (error) {
+        res.status(500).send({ success: false, message: error.message });
+      }
+    });
+    // ===== NOTIFICATIONS (end) =====
 
     // ============================================================
     // PUBLIC ENDPOINTS
@@ -1763,6 +1877,114 @@ async function run() {
         res.send({ success: true, saved: !removed.deletedCount });
       }),
     );
+
+    // ===== MESSAGING =====
+
+    // shudhu application ache emon student o tutor chat korte parbe
+    const getContacts = async (me) => {
+      const myTuitions = await tuitionsCollection
+        .find({ studentEmail: me })
+        .toArray();
+      const received = await applicationsCollection
+        .find({ tuitionId: { $in: myTuitions.map((t) => t._id) } })
+        .toArray();
+      const sent = await applicationsCollection
+        .find({ tutorEmail: me })
+        .toArray();
+      const appliedTo = await tuitionsCollection
+        .find({ _id: { $in: sent.map((a) => a.tuitionId) } })
+        .toArray();
+
+      const emails = [
+        ...new Set([
+          ...received.map((a) => a.tutorEmail),
+          ...appliedTo.map((t) => t.studentEmail),
+        ]),
+      ];
+      return usersCollection
+        .find(
+          { email: { $in: emails } },
+          { projection: { _id: 0, name: 1, email: 1, photoURL: 1 } },
+        )
+        .toArray();
+    };
+
+    const chatRoute = (fn) => async (req, res) => {
+      try {
+        await fn(req, res);
+      } catch (error) {
+        res.status(500).send({ success: false, message: error.message });
+      }
+    };
+
+    app.get(
+      "/chat-contacts",
+      verifyFBToken,
+      chatRoute(async (req, res) => {
+        res.send({ success: true, data: await getContacts(req.decoded_email) });
+      }),
+    );
+
+    app.get(
+      "/chats/:email",
+      verifyFBToken,
+      chatRoute(async (req, res) => {
+        const me = req.decoded_email;
+        const other = req.params.email.toLowerCase();
+        const data = await chats
+          .find({
+            $or: [
+              { from: me, to: other },
+              { from: other, to: me },
+            ],
+          })
+          .sort({ createdAt: -1 })
+          .limit(100)
+          .toArray();
+        res.send({ success: true, data: data.reverse() });
+      }),
+    );
+
+    app.post(
+      "/chats",
+      verifyFBToken,
+      chatRoute(async (req, res) => {
+        const me = req.decoded_email;
+        const to = String(req.body.to || "").toLowerCase();
+        const text = String(req.body.text || "")
+          .trim()
+          .slice(0, 1000);
+        if (!text)
+          return res
+            .status(400)
+            .send({ success: false, message: "Message is empty" });
+
+        const contacts = await getContacts(me);
+        if (!contacts.some((c) => c.email === to)) {
+          return res
+            .status(403)
+            .send({ success: false, message: "You cannot message this user" });
+        }
+
+        await chats.insertOne({ from: me, to, text, createdAt: new Date() });
+
+        const sender = await usersCollection.findOne({ email: me });
+        await db.collection("notifications").updateOne(
+          { userEmail: to, key: `chat:${me}` },
+          {
+            $set: {
+              message: `New message from ${sender?.name || me}`,
+              link: `/dashboard/messages?with=${encodeURIComponent(me)}`,
+              read: false,
+              createdAt: new Date(),
+            },
+          },
+          { upsert: true },
+        );
+        res.send({ success: true });
+      }),
+    );
+    // ===== MESSAGING (end) =====
 
     // ============================================================
     // 404 & Global Error Handling
