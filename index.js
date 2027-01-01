@@ -281,6 +281,7 @@ async function run() {
     const users = usersCollection;
     const notifications = db.collection("notifications");
     const chats = db.collection("chats");
+    const classes = db.collection("classes");
 
     console.log("✅ Connected to MongoDB.");
 
@@ -1984,7 +1985,104 @@ async function run() {
         res.send({ success: true });
       }),
     );
-    // ===== MESSAGING (end) =====
+
+    // ===== CLASS CALENDAR =====
+
+    const classRoute = (fn) => async (req, res) => {
+      try {
+        await fn(req, res);
+      } catch (error) {
+        res.status(500).send({ success: false, message: error.message });
+      }
+    };
+
+    app.get(
+      "/classes",
+      verifyFBToken,
+      classRoute(async (req, res) => {
+        const me = req.decoded_email;
+        const data = await classes
+          .find({
+            $or: [{ tutorEmail: me }, { studentEmail: me }],
+            startsAt: { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+          })
+          .sort({ startsAt: 1 })
+          .toArray();
+        res.send({ success: true, data });
+      }),
+    );
+
+    app.post(
+      "/classes",
+      verifyFBToken,
+      verifyTutor,
+      classRoute(async (req, res) => {
+        const { tuitionId, startsAt, note } = req.body;
+        const duration = Number(req.body.duration);
+        const start = new Date(startsAt);
+        if (
+          !isValidObjectId(tuitionId) ||
+          isNaN(start.getTime()) ||
+          !(duration > 0 && duration <= 480)
+        ) {
+          return res
+            .status(400)
+            .send({ success: false, message: "Invalid class details" });
+        }
+
+        const tuition = await tuitionsCollection.findOne({
+          _id: new ObjectId(tuitionId),
+        });
+        if (tuition?.assignedTutorEmail?.toLowerCase() !== req.decoded_email) {
+          return res.status(403).send({
+            success: false,
+            message: "This tuition is not assigned to you",
+          });
+        }
+
+        const doc = {
+          tuitionId,
+          subject: tuition.subject,
+          tutorEmail: req.decoded_email,
+          studentEmail: tuition.studentEmail.toLowerCase(),
+          startsAt: start,
+          duration,
+          note: String(note || "")
+            .trim()
+            .slice(0, 300),
+          createdAt: new Date(),
+        };
+        const { insertedId } = await classes.insertOne(doc);
+
+        await db.collection("notifications").insertOne({
+          userEmail: doc.studentEmail,
+          key: `class:${insertedId}`,
+          message: `New ${doc.subject} class scheduled`,
+          link: "/dashboard/classes",
+          read: false,
+          createdAt: new Date(),
+        });
+        res.status(201).send({ success: true });
+      }),
+    );
+
+    app.delete(
+      "/classes/:id",
+      verifyFBToken,
+      verifyTutor,
+      classRoute(async (req, res) => {
+        if (!isValidObjectId(req.params.id)) {
+          return res
+            .status(400)
+            .send({ success: false, message: "Invalid ID" });
+        }
+        await classes.deleteOne({
+          _id: new ObjectId(req.params.id),
+          tutorEmail: req.decoded_email,
+        });
+        res.send({ success: true });
+      }),
+    );
 
     // ============================================================
     // 404 & Global Error Handling
