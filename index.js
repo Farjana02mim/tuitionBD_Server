@@ -276,6 +276,9 @@ async function run() {
     const applicationsCollection = db.collection("applications");
     const paymentsCollection = db.collection("payments");
     const messagesCollection = db.collection("messages");
+    const reviews = db.collection("reviews");
+    const bookmarks = db.collection("bookmarks");
+    const users = usersCollection;
 
     console.log("✅ Connected to MongoDB.");
 
@@ -382,6 +385,9 @@ async function run() {
       req.currentUser = user;
       next();
     };
+    const canManage = async (tuition, email) =>
+      tuition?.studentEmail?.toLowerCase() === email ||
+      (await usersCollection.findOne({ email }))?.role === "admin";
 
     // ============================================================
     // PUBLIC ENDPOINTS
@@ -1202,11 +1208,17 @@ async function run() {
             .status(400)
             .send({ success: false, message: "Invalid ID" });
 
+        const tuition = await tuitionsCollection.findOne({
+          _id: new ObjectId(id),
+        });
+        if (!(await canManage(tuition, req.decoded_email)))
+          return res.status(403).send({ success: false, message: "Forbidden" });
+
         await applicationsCollection.deleteMany({
           tuitionId: new ObjectId(id),
         });
         await tuitionsCollection.deleteOne({ _id: new ObjectId(id) });
-        res.status(200).send({ success: true, message: "Tuition deleted" });
+        res.send({ success: true, message: "Tuition deleted" });
       } catch (error) {
         res.status(500).send({ success: false, message: error.message });
       }
@@ -1223,18 +1235,20 @@ async function run() {
         const tuition = await tuitionsCollection.findOne({
           _id: new ObjectId(id),
         });
+        if (!(await canManage(tuition, req.decoded_email)))
+          return res.status(403).send({ success: false, message: "Forbidden" });
+
         const applications = await applicationsCollection
           .find({ tuitionId: new ObjectId(id) })
           .sort({ createdAt: -1 })
           .toArray();
-
         const cleanApps = applications.map((a) => ({
           ...a,
           _id: toIdString(a._id),
           tuitionId: toIdString(a.tuitionId),
         }));
 
-        res.status(200).send({
+        res.send({
           success: true,
           tuition: sanitizeTuitionDoc(tuition),
           applications: cleanApps,
@@ -1258,13 +1272,24 @@ async function run() {
               .status(400)
               .send({ success: false, message: "Invalid ID" });
 
+          const application = await applicationsCollection.findOne({
+            _id: new ObjectId(id),
+          });
+          const tuition =
+            application &&
+            (await tuitionsCollection.findOne({
+              _id: new ObjectId(application.tuitionId),
+            }));
+          if (!(await canManage(tuition, req.decoded_email)))
+            return res
+              .status(403)
+              .send({ success: false, message: "Forbidden" });
+
           await applicationsCollection.updateOne(
             { _id: new ObjectId(id) },
             { $set: { status: "rejected", updatedAt: new Date() } },
           );
-          res
-            .status(200)
-            .send({ success: true, message: "Application rejected" });
+          res.send({ success: true, message: "Application rejected" });
         } catch (error) {
           res.status(500).send({ success: false, message: error.message });
         }
@@ -1371,22 +1396,32 @@ async function run() {
         let amount = 0;
         let transactionId = sessionId;
 
-        if (sessionId.startsWith("mock_session_")) {
-          const appItem = await applicationsCollection.findOne();
-          applicationId = appItem?._id;
-          tuitionId = appItem?.tuitionId;
-          tutorEmail = appItem?.tutorEmail;
-          amount = appItem?.expectedSalary || 100;
-        } else if (process.env.STRIPE_SECRET_KEY) {
-          const session = await stripe.checkout.sessions.retrieve(sessionId);
-          tuitionId = session.metadata.tuitionId;
-          applicationId = session.metadata.applicationId;
-          studentEmail = session.metadata.studentEmail;
-          tutorEmail = session.metadata.tutorEmail;
-          amount = (session.amount_total || 0) / 100;
-          transactionId = session.payment_intent || session.id;
+        const existing = await paymentsCollection.findOne({
+          stripeSessionId: sessionId,
+        });
+        if (existing) {
+          return res.send({
+            success: true,
+            payment: sanitizePaymentDoc(existing),
+          });
         }
 
+        if (!process.env.STRIPE_SECRET_KEY) {
+          return res
+            .status(503)
+            .send({ success: false, message: "Payments are not configured" });
+        }
+
+        const session = await stripe.checkout.sessions.retrieve(sessionId);
+        if (session.payment_status !== "paid") {
+          return res
+            .status(400)
+            .send({ success: false, message: "Payment not completed" });
+        }
+        ({ tuitionId, applicationId, studentEmail, tutorEmail } =
+          session.metadata);
+        amount = (session.amount_total || 0) / 100;
+        transactionId = session.payment_intent || session.id;
         const paymentRecord = {
           tuitionId: new ObjectId(tuitionId),
           applicationId: new ObjectId(applicationId),
@@ -1608,6 +1643,126 @@ async function run() {
         res.status(500).send({ success: false, message: error.message });
       }
     });
+    // ===== REVIEWS & BOOKMARKS =====
+
+    const route = (fn) => async (req, res) => {
+      try {
+        await fn(req, res);
+      } catch (error) {
+        res.status(500).send({ success: false, message: error.message });
+      }
+    };
+    const fail = (res, code, message) =>
+      res.status(code).send({ success: false, message });
+
+    // ---------- Reviews ----------
+    app.get(
+      "/tutors/:id/reviews",
+      route(async (req, res) => {
+        const list = await reviews
+          .find({ tutorId: req.params.id }, { projection: { studentEmail: 0 } })
+          .sort({ updatedAt: -1 })
+          .toArray();
+        const average = list.length
+          ? list.reduce((s, r) => s + r.rating, 0) / list.length
+          : 0;
+        res.send({ success: true, data: list, average, count: list.length });
+      }),
+    );
+
+    app.post(
+      "/tutors/:id/reviews",
+      verifyFBToken,
+      verifyStudent,
+      route(async (req, res) => {
+        const { id } = req.params;
+        const rating = Number(req.body.rating);
+        if (!ObjectId.isValid(id)) return fail(res, 400, "Invalid tutor ID");
+        if (!Number.isInteger(rating) || rating < 1 || rating > 5)
+          return fail(res, 400, "Rating must be 1 to 5");
+
+        const tutor = await users.findOne({
+          _id: new ObjectId(id),
+          role: "tutor",
+        });
+        if (!tutor) return fail(res, 404, "Tutor not found");
+
+        const hired = await db.collection("payments").findOne({
+          studentEmail: req.decoded_email,
+          tutorEmail: tutor.email.toLowerCase(),
+          paymentStatus: "completed",
+        });
+        if (!hired)
+          return fail(
+            res,
+            403,
+            "Only students who hired this tutor can review",
+          );
+
+        await reviews.updateOne(
+          { tutorId: id, studentEmail: req.decoded_email },
+          {
+            $set: {
+              rating,
+              comment: String(req.body.comment || "")
+                .trim()
+                .slice(0, 500),
+              studentName: req.currentUser.name,
+              updatedAt: new Date(),
+            },
+          },
+          { upsert: true },
+        );
+        res.send({ success: true, message: "Review saved" });
+      }),
+    );
+
+    // ---------- Bookmarks ----------
+    const sources = {
+      tutor: { col: users, fields: { name: 1, photoURL: 1 } },
+      tuition: {
+        col: db.collection("tuitions"),
+        fields: { subject: 1, class: 1, location: 1 },
+      },
+    };
+
+    app.get(
+      "/bookmarks",
+      verifyFBToken,
+      route(async (req, res) => {
+        const list = await bookmarks
+          .find({ userEmail: req.decoded_email })
+          .sort({ createdAt: -1 })
+          .toArray();
+        const data = await Promise.all(
+          list.map(async ({ type, itemId }) => ({
+            type,
+            itemId,
+            item: await sources[type].col.findOne(
+              { _id: new ObjectId(itemId) },
+              { projection: sources[type].fields },
+            ),
+          })),
+        );
+        res.send({ success: true, data: data.filter((b) => b.item) });
+      }),
+    );
+
+    app.post(
+      "/bookmarks",
+      verifyFBToken,
+      route(async (req, res) => {
+        const { type, itemId } = req.body;
+        if (!["tutor", "tuition"].includes(type) || !ObjectId.isValid(itemId)) {
+          return fail(res, 400, "Invalid bookmark");
+        }
+        const key = { userEmail: req.decoded_email, type, itemId };
+        const removed = await bookmarks.deleteOne(key);
+        if (!removed.deletedCount)
+          await bookmarks.insertOne({ ...key, createdAt: new Date() });
+        res.send({ success: true, saved: !removed.deletedCount });
+      }),
+    );
 
     // ============================================================
     // 404 & Global Error Handling
