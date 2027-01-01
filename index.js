@@ -16,8 +16,8 @@ const port = process.env.PORT || 5000;
 // 1. CORS & Middlewares
 // ============================================================
 const allowedOrigins = [
-  "http://localhost:5173",
-  "http://localhost:3000",
+  "https://tuition-bd-client.vercel.app",
+  "https://tuition-bd-server-xi.vercel.app",
   process.env.CLIENT_URL,
 ].filter(Boolean);
 
@@ -1451,12 +1451,13 @@ async function run() {
             return res.status(200).send({
               success: true,
               sessionId: `mock_session_${Date.now()}`,
-              url: `${process.env.CLIENT_URL || "http://localhost:5173"}/dashboard/payment-success?session_id=mock_session_${Date.now()}&application_id=${application._id}&tuition_id=${tuition._id}`,
+              url: `${process.env.CLIENT_URL || "https://tuition-bd-client.vercel.app"}/dashboard/payment-success?session_id=mock_session_${Date.now()}&application_id=${application._id}&tuition_id=${tuition._id}`,
               amount: payableAmount,
             });
           }
 
-          const clientUrl = process.env.CLIENT_URL || "http://localhost:5173";
+          const clientUrl =
+            process.env.CLIENT_URL || "https://tuition-bd-client.vercel.app";
           const session = await stripe.checkout.sessions.create({
             payment_method_types: ["card"],
             mode: "payment",
