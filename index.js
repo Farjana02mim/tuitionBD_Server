@@ -266,8 +266,6 @@ const client = new MongoClient(uri, {
 
 async function run() {
   try {
-    await client.connect();
-
     const db = client.db("etuitionDB");
 
     // Collections
@@ -2114,9 +2112,4 @@ run()
   })
   .catch(console.dir);
 
-module.exports = {
-  app,
-  client,
-  verifyFBToken,
-  ObjectId,
-};
+module.exports = app;
